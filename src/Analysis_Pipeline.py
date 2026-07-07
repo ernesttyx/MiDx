@@ -80,6 +80,7 @@ def analysis_pipeline(
     do_lodo_model: bool = True,
     feature_method: str,
     output_dir: str,
+    seed: int = 42,
 ) -> None:
     """Execute the complete SIAMCAT-based workflow."""
     script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -181,7 +182,7 @@ def analysis_pipeline(
     model_path = os.path.join(output_dir, "Model", feature_type, "_".join(groups), class_level,f"{thresh_tag}_{norm_mode}_{correction_method}",feature_method)
     os.makedirs(model_path, exist_ok=True)
     if do_cv_model:
-        run_cv_models(model_df,mapping,param_fp, model_path)
+        run_cv_models(model_df,mapping,param_fp, model_path, random_state=seed)
     if do_lodo_model:
-        run_lodo_models(model_df, mapping, param_fp, model_path)
+        run_lodo_models(model_df, mapping, param_fp, model_path, random_state=seed)
     print("[INFO] Full workflow finished successfully.")

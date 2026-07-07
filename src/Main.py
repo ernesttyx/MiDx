@@ -109,6 +109,12 @@ def main() -> None:
     parser.add_argument("--output-path", required=True,
                         help="Directory for all outputs")
 
+    # Reproducibility
+    parser.add_argument("--seed", type=int, default=42,
+                        help="Unified random seed for the stochastic modelling steps "
+                             "(SMOTE, CV/LODO splitting, and the classifiers). "
+                             "Fixing it makes the benchmark bit-reproducible (default: 42).")
+
     args = parser.parse_args()
 
     # Load data
@@ -145,6 +151,7 @@ def main() -> None:
         do_lodo_model=args.do_lodo,
         feature_method=args.feature,
         output_dir=args.output_path,
+        seed=args.seed,
     )
 
 

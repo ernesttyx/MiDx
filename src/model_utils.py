@@ -50,12 +50,31 @@ from sklearn.svm import SVC
 from xgboost import XGBClassifier
 
 # ───────────────────────── hyper‑parameter helpers ─────────────────────
-def _select_best_param(base_model, params_df: pd.DataFrame, model_name: str):
+def _apply_seed(estimator, random_state):
+    """Inject ``random_state`` into ``estimator`` iff it exposes that parameter
+    and the tuned params didn't already set one. Estimators without a
+    ``random_state`` (e.g. KNeighborsClassifier) are left untouched, so this is
+    safe to call for every model family."""
+    if random_state is None:
+        return estimator
+    params = estimator.get_params()
+    if "random_state" in params and params["random_state"] is None:
+        estimator.set_params(random_state=random_state)
+    return estimator
+
+
+def _select_best_param(base_model, params_df: pd.DataFrame, model_name: str,
+                       random_state: int | None = None):
     """Return a *new* model instance with the best params injected.
     ``params_df`` can originate from either a plain ``dict`` that was saved
     with ``pickle.dump(best_dict)`` *or* from a DataFrame that stores that
     dict under the column ``best_params``.  Both formats are supported so
     that historical parameter files remain compatible.
+
+    If ``random_state`` is given, it is stamped onto the fresh estimator (for
+    families that support it) so the classifier itself becomes deterministic —
+    the tuned hyper-parameters never carry a seed, so without this each fitted
+    model was a fresh stochastic draw.
     """
     if "model" not in params_df.columns:
         # legacy format ‑ first row is the param blob itself
@@ -65,7 +84,7 @@ def _select_best_param(base_model, params_df: pd.DataFrame, model_name: str):
         sel = params_df.loc[params_df["model"] == model_name]
         if sel.empty:
             # No matching row – fall back to the un‑tuned base model
-            return base_model
+            return _apply_seed(base_model.__class__(**base_model.get_params()), random_state)
         blob = sel["best_params"].iloc[0]
         if isinstance(blob, str):
             blob = ast.literal_eval(blob)
@@ -75,7 +94,7 @@ def _select_best_param(base_model, params_df: pd.DataFrame, model_name: str):
         }
         if model_name == "knn" and "n_neighbors" in best:
             best["n_neighbors"] = int(round(best["n_neighbors"]))
-    return base_model.__class__(**best)
+    return _apply_seed(base_model.__class__(**best), random_state)
 # ───────────────────────── cross‑validation core ───────────────────────
 def _cross_validate(
     model_key: str,
@@ -132,7 +151,7 @@ def _cross_validate(
         X_te_scaled = scaler.transform(X_te)
 
         # ── bestparams injection ─────────────────────────────────────
-        model = _select_best_param(base_model, params_df, formal_name)
+        model = _select_best_param(base_model, params_df, formal_name, random_state=random_state)
         model.fit(X_res, y_res)
 
         # ── predictions & metrics ─────────────────────────────────────
@@ -242,7 +261,7 @@ def _lodo_validate(
         X_te_scaled = scaler.transform(X_te)
 
         # ── bestparams injection ─────────────────────────────────────
-        model = _select_best_param(base_model, params_df, formal_name)
+        model = _select_best_param(base_model, params_df, formal_name, random_state=random_state)
         model.fit(X_res, y_res)
 
         # ── predictions & metrics ─────────────────────────────────────
@@ -370,7 +389,7 @@ def _load_best_param(param_root: Path, model_key: str) -> pd.DataFrame:
         params = pd.DataFrame([{"model": model_key, "best_params": params}])
     return params
 # ───────────────────────── orchestrator ───────────────────────────────
-def run_cv_models(df_or_path,mapping,param_root: str, output_dir: str):
+def run_cv_models(df_or_path,mapping,param_root: str, output_dir: str, random_state: int = 42):
     """High‑level API used by the CLI entry‑point."""
     df = pd.read_csv(df_or_path) if isinstance(df_or_path, (str, Path)) else df_or_path
     if "Group" not in df.columns:
@@ -381,10 +400,10 @@ def run_cv_models(df_or_path,mapping,param_root: str, output_dir: str):
     root = Path(param_root)
     for key in ["xgb", "rf", "knn", "lasso", "mlp","svm"]:
         params_df = _load_best_param(root, key)
-        _cross_validate(key, X, y, mapping,params_df, Path(output_dir) / key)
-        _save_models(key, X, y, mapping,params_df, Path(output_dir) / key)
+        _cross_validate(key, X, y, mapping,params_df, Path(output_dir) / key, random_state=random_state)
+        _save_models(key, X, y, mapping,params_df, Path(output_dir) / key, random_state=random_state)
 
-def run_lodo_models(df_or_path,mapping,param_root: str, output_dir: str):
+def run_lodo_models(df_or_path,mapping,param_root: str, output_dir: str, random_state: int = 42):
     """High‑level API used by the CLI entry‑point."""
     df = pd.read_csv(df_or_path) if isinstance(df_or_path, (str, Path)) else df_or_path
     if "Group" not in df.columns:
@@ -396,7 +415,7 @@ def run_lodo_models(df_or_path,mapping,param_root: str, output_dir: str):
     root = Path(param_root)
     for key in ["xgb", "rf", "knn", "lasso", "mlp","svm"]:
         params_df = _load_best_param(root, key)
-        _lodo_validate(key, X, y, mapping,params_df, Path(output_dir) / key)
+        _lodo_validate(key, X, y, mapping,params_df, Path(output_dir) / key, random_state=random_state)
 
 
 # ───────────────────────── CLI entry‑point ─────────────────────────────
